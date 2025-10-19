@@ -1,0 +1,77 @@
+### Node-based build stage: compile SCSS and run PostCSS to produce resources/style.css
+FROM node:18-bullseye AS nodebuilder
+WORKDIR /app
+# Copy only what's needed for the style build
+COPY resources /app/resources
+COPY make_style.sh /app/make_style.sh
+RUN npm init -y \
+ && npm install --no-save sass postcss postcss-cli autoprefixer \
+ && chmod +x /app/make_style.sh \
+ && PATH=/app/node_modules/.bin:$PATH /app/make_style.sh
+
+### Builder stage: install build deps and python packages into a virtualenv
+FROM python:3.11-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       build-essential \
+       gcc \
+       git \
+       python3-dev \
+       default-libmysqlclient-dev \
+       libxml2-dev \
+       libxslt1-dev \
+       zlib1g-dev \
+       libmagic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt ./
+
+# Create a venv and install requirements + gunicorn (explicitly)
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install --upgrade pip
+RUN pip install --no-cache-dir -r requirements.txt gunicorn
+
+# Copy source early so the Node stage can build CSS assets from resources/
+COPY . /app
+# Copy compiled CSS from the node build stage into the Python builder
+COPY --from=nodebuilder /app/resources /app/resources
+
+
+### Final stage: smaller runtime image
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# Minimal runtime deps
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libmagic1 default-mysql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy virtualenv from builder
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Copy application code
+COPY --from=builder /app /app
+
+# Ensure compiled resources are present in final image
+COPY --from=nodebuilder /app/resources /app/resources
+
+RUN mkdir -p /app/static
+
+COPY docker/web/docker-entrypoint-prod.sh /app/docker-entrypoint-prod.sh
+RUN chmod +x /app/docker-entrypoint-prod.sh
+
+EXPOSE 8000
+
+CMD ["/app/docker-entrypoint-prod.sh"]

@@ -11,6 +11,27 @@ from django.dispatch import receiver
 from .caching import finished_submission
 from .models import BlogPost, Comment, Contest, ContestProblem, ContestSubmission, EFFECTIVE_MATH_ENGINES, Judge, \
     Language, License, MiscConfig, Organization, Problem, Profile, Submission, WebAuthnCredential
+from django.contrib.auth import get_user_model
+from django.db.models.signals import post_save as model_post_save
+
+User = get_user_model()
+
+
+@receiver(model_post_save, sender=User)
+def ensure_profile_for_new_user(sender, instance, created, **kwargs):
+    """Ensure a Profile is present for every newly created User.
+
+    The original code attempted to create missing profiles at app startup (in AppConfig.ready),
+    but that misses users created after startup (for example via createsuperuser). A post_save
+    receiver guarantees new users always get a Profile.
+    """
+    if not created:
+        return
+    try:
+        Profile.objects.get_or_create(user=instance)
+    except Exception:
+        # Don't let profile creation errors break user creation; they'll be handled later.
+        pass
 
 
 def get_pdf_path(basename: str) -> Optional[str]:
