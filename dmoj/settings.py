@@ -557,10 +557,30 @@ if not DEBUG:
 ENABLE_FTS = False
 
 # Bridged configuration
-BRIDGED_JUDGE_ADDRESS = [('localhost', 9999)]
+# Bridged configuration
+# Default addresses are for local development. You can override these via
+# environment variables so containers can communicate across Docker networks.
+_bj_host = os.environ.get('BRIDGED_JUDGE_HOST')
+_bj_port = os.environ.get('BRIDGED_JUDGE_PORT')
+_bd_host = os.environ.get('BRIDGED_DJANGO_HOST')
+_bd_port = os.environ.get('BRIDGED_DJANGO_PORT')
+
+if _bj_host and _bj_port:
+    BRIDGED_JUDGE_ADDRESS = [(_bj_host, int(_bj_port))]
+else:
+    BRIDGED_JUDGE_ADDRESS = [('localhost', 9999)]
+
 BRIDGED_JUDGE_PROXIES = None
-BRIDGED_DJANGO_ADDRESS = [('localhost', 9998)]
-BRIDGED_DJANGO_CONNECT = None
+
+if _bd_host and _bd_port:
+    BRIDGED_DJANGO_ADDRESS = [(_bd_host, int(_bd_port))]
+else:
+    BRIDGED_DJANGO_ADDRESS = [('localhost', 9998)]
+
+# Optional: allow specifying an explicit address to connect to for Django-side
+# connections (used by some APIs). If provided it should be a tuple-like
+# string 'host:port' or the two env vars above will be used.
+BRIDGED_DJANGO_CONNECT = os.environ.get('BRIDGED_DJANGO_CONNECT')
 
 # Event Server configuration
 EVENT_DAEMON_USE = False

@@ -2,6 +2,7 @@ import logging
 from collections import namedtuple
 from random import random
 from threading import RLock
+import threading
 
 from judge.judge_priority import REJUDGE_PRIORITY
 
@@ -17,6 +18,8 @@ PriorityMarker = namedtuple('PriorityMarker', 'priority')
 
 class JudgeList(object):
     priorities = 4
+    _RETRY_DELAY = 0.5
+    _MAX_RETRIES = 6
 
     def __init__(self):
         self.queue = dllist()
@@ -24,6 +27,7 @@ class JudgeList(object):
         self.judges = set()
         self.node_map = {}
         self.submission_map = {}
+        self._retry_map = {}
         self.lock = RLock()
         self.min_tier = None
 
@@ -170,8 +174,32 @@ class JudgeList(object):
                 # idempotent.
                 return
 
+            # DEVELOPMENT debug: log candidates/available/min_tier and judges for troubleshooting
             candidates = [judge for judge in self.current_tier_judges() if judge.can_judge(problem, language, judge_id)]
             available = [judge for judge in candidates if not judge.working and not judge.is_disabled]
+            try:
+                logger.debug('JudgeList.judge: id=%s problem=%s language=%s judge_id=%s priority=%s', id, problem, language, judge_id, priority)
+                logger.debug('JudgeList.judge: min_tier=%s candidates=%d available=%d judges=%s',
+                             self.min_tier, len(candidates), len(available), [ (j.name, j.working, j.is_disabled, j.load) for j in self.judges ])
+            except Exception:
+                logger.exception('Failed to log judge selection debug info')
+            # Also print to stdout so it's immediately visible in docker logs for dev
+            try:
+                # Also include a quick view of each judge's capabilities (problems and executors)
+                judges_info = []
+                for j in self.judges:
+                    try:
+                        p = list(j.problems.keys()) if isinstance(j.problems, dict) else list(getattr(j, 'problems', []))
+                    except Exception:
+                        p = getattr(j, 'problems', [])
+                    try:
+                        e = list(j.executors.keys()) if isinstance(j.executors, dict) else list(getattr(j, 'executors', {}).keys())
+                    except Exception:
+                        e = list(getattr(j, 'executors', {}).keys()) if getattr(j, 'executors', None) else []
+                    judges_info.append((j.name, j.working, j.is_disabled, j.load, p, e))
+                print(f"JudgeList: id={id} min_tier={self.min_tier} candidates={len(candidates)} available={len(available)} judges={judges_info}")
+            except Exception:
+                pass
             if judge_id:
                 logger.info('Specified judge %s is%savailable', judge_id, ' ' if available else ' not ')
             else:
@@ -192,6 +220,23 @@ class JudgeList(object):
                     self.judges.discard(judge)
                     return self.judge(id, problem, language, source, judge_id, priority)
             else:
+                # If there are judges but none report the required problem/executor yet, it's likely a
+                # race between judge handshake and supported-problems. Retry a few times before queuing.
+                if len(self.judges) > 0 and len(candidates) == 0:
+                    retries_left = self._retry_map.get(id, self._MAX_RETRIES)
+                    if retries_left > 0:
+                        self._retry_map[id] = retries_left - 1
+                        logger.info('No candidate yet for submission %d, will retry (%d retries left)', id, retries_left - 1)
+                        # Schedule a retry and return without queuing yet.
+                        threading.Timer(self._RETRY_DELAY, lambda: self.judge(id, problem, language, source, judge_id, priority)).start()
+                        return
+                    else:
+                        # Exhausted retries; fall through to queue the submission.
+                        try:
+                            del self._retry_map[id]
+                        except KeyError:
+                            pass
+
                 self.node_map[id] = self.queue.insert(
                     (id, problem, language, source, judge_id),
                     self.priority[priority],

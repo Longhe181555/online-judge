@@ -76,6 +76,8 @@ class JudgeHandler(ZlibPacketHandler):
 
     def on_connect(self):
         self.timeout = 15
+        # Print to stdout for development visibility in container logs
+        print(f"Judge connected from: {self.client_address}")
         logger.info('Judge connected from: %s', self.client_address)
         json_log.info(self._make_json_log(action='connect'))
 
@@ -169,11 +171,25 @@ class JudgeHandler(ZlibPacketHandler):
         self.executors = packet['executors']
         self.name = packet['id']
 
+        # Acknowledge handshake and register judge
         self.send({'name': 'handshake-success'})
+        # Print to stdout for development visibility (best-effort)
+        try:
+            print(f"Judge authenticated: {packet.get('id')} from {self.client_address}")
+        except Exception:
+            pass
         logger.info('Judge authenticated: %s (%s)', self.client_address, packet['id'])
-        self.judges.register(self)
-        threading.Thread(target=self._ping_thread).start()
+        # Debug: show handshake contents so we can see reported problems/executors
+        try:
+            print(f"Handshake packet for {packet.get('id')}: problems={list(self.problems.keys())} executors={list(self.executors.keys())}")
+            logger.debug('Handshake packet problems=%s executors=%s', list(self.problems.keys()), list(self.executors.keys()))
+        except Exception:
+            logger.exception('Failed to log handshake packet contents')
+        # Populate DB-side judge fields so Judge object gets updated
         self._connected()
+        # Register the judge and start ping thread
+        self.judges.register(self)
+        threading.Thread(target=self._ping_thread, daemon=True).start()
 
     def can_judge(self, problem, executor, judge_id=None):
         return problem in self.problems and executor in self.executors and  \
@@ -326,6 +342,12 @@ class JudgeHandler(ZlibPacketHandler):
 
         self.judge.problems.set(Problem.objects.filter(code__in=list(self.problems.keys())))
         json_log.info(self._make_json_log(action='update-problems', count=len(self.problems)))
+        # Debug: print the updated problems and executors
+        try:
+            print(f"on_supported_problems: judge={self.name} problems={list(self.problems.keys())} executors={list(self.executors.keys())}")
+            logger.debug('on_supported_problems: judge=%s problems=%s executors=%s', self.name, list(self.problems.keys()), list(self.executors.keys()))
+        except Exception:
+            pass
 
     def on_grading_begin(self, packet):
         logger.info('%s: Grading has begun on: %s', self.name, packet['submission-id'])

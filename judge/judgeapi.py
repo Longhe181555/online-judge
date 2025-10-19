@@ -24,8 +24,20 @@ def _post_update_submission(submission, done=False):
 
 
 def judge_request(packet, reply=True):
-    sock = socket.create_connection(settings.BRIDGED_DJANGO_CONNECT or
-                                    settings.BRIDGED_DJANGO_ADDRESS[0])
+    # Allow BRIDGED_DJANGO_CONNECT to be set to a string 'host:port' from
+    # environment variables (docker-compose). If it is a string, parse it
+    # into a (host, port) tuple before passing to socket.create_connection.
+    connect_addr = settings.BRIDGED_DJANGO_CONNECT or settings.BRIDGED_DJANGO_ADDRESS[0]
+    if isinstance(connect_addr, str):
+        if ':' in connect_addr:
+            host, port = connect_addr.split(':', 1)
+            try:
+                connect_addr = (host, int(port))
+            except ValueError:
+                # Fall back to original string if parsing fails and let
+                # socket.create_connection raise a clear error.
+                pass
+    sock = socket.create_connection(connect_addr)
 
     output = json.dumps(packet, separators=(',', ':'))
     output = zlib.compress(output.encode('utf-8'))

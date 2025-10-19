@@ -41,12 +41,27 @@ services:
       MYSQL_PORT: "3306"
       CELERY_BROKER_URL: "amqp://guest:guest@rabbitmq:5672//"
       RABBITMQ_HOST: rabbitmq
+      # Explicitly tell web how to reach the bridge service inside the Docker
+      # network. By default the Django settings use localhost which won't work
+      # inside the web container. Point it to the bridge service name and port.
+      BRIDGED_DJANGO_CONNECT: "bridge:9998"
 
   worker:
     build:
       context: .
       dockerfile: docker/web/Dockerfile.prod
-    command: celery -A dmoj worker --loglevel=info
+    # Use a small Python wrapper that installs the pymysql->MySQLdb shim
+    # before importing Celery. This guarantees the shim runs before any
+    # Django DB backend import happens in the worker process.
+    command:
+      [
+        "python",
+        "dmoj_start_celery.py",
+        "-A",
+        "dmoj",
+        "worker",
+        "--loglevel=info",
+      ]
     depends_on:
       - rabbitmq
       - db
@@ -60,10 +75,68 @@ services:
       MYSQL_PORT: "3306"
       CELERY_BROKER_URL: "amqp://guest:guest@rabbitmq:5672//"
       RABBITMQ_HOST: rabbitmq
+      # Worker also needs to be able to contact the bridge to schedule
+      # submissions for judging.
+      BRIDGED_DJANGO_CONNECT: "bridge:9998"
 
-  fake-judge:
-    image: python:3.11-slim
-    command: tail -f /dev/null
+  bridge:
+    build:
+      context: .
+      dockerfile: docker/web/Dockerfile.prod
+    # For development it's convenient to mount the source so edits show up
+    # immediately. We mount the repo into /app but keep the image build so
+    # the base image and dependencies are still built from the Dockerfile.
+    volumes:
+      - ./:/app:cached
+    command: python manage.py runbridged
+    depends_on:
+      - web
+    environment:
+      DJANGO_SETTINGS_MODULE: dmoj.settings
+      PYTHONPATH: /app
+      # Database (use same MySQL DB as web)
+      MYSQL_HOST: db
+      MYSQL_DATABASE: dmoj
+      MYSQL_USER: dmoj
+      MYSQL_PASSWORD: dmoj
+      MYSQL_PORT: "3306"
+      # Tell the bridge which addresses to bind; expose judge->django and django->judge
+      # Bind judge-side on 9999 and django-side on 9998. Use 0.0.0.0 so other
+      # containers on the Docker network can connect.
+      BRIDGED_JUDGE_HOST: "0.0.0.0"
+      BRIDGED_JUDGE_PORT: "9999"
+      BRIDGED_DJANGO_HOST: "0.0.0.0"
+      BRIDGED_DJANGO_PORT: "9998"
+      # The bridge only needs to bind to these ports on the container network
+      # so other services (judge-server) can connect to it. Do not publish these
+      # to the host to avoid collisions with judge-server which may also publish
+      # port 9998 for local testing.
+
+  judge-server:
+    build:
+      context: ../judge-server
+      dockerfile: .docker/tier2/Dockerfile
+    container_name: dmoj-judge
+    # Expose the judge port used by the web server to talk to judges. The
+    # default judge port is 9998 in upstream tooling; adjust if your setup
+    # differs. We map it to the host for local testing convenience.
+    ports:
+      - "9998:9998"
+    # The judge image supplies its own entrypoint that runs the judge under
+    # a non-root 'judge' user. The entrypoint expects its first argument to
+    # be one of: run, cli, test — so pass 'run' to start the judge server.
+    # In development we pass args so the judge will auto-connect to the
+    # bridge service and use a local dev judge identity. You can change
+    # the name/key or remove this to start the judge interactively.
+    # Use -p to supply the server port and pass the host name separately.
+    # Passing 'bridge:9998' as the host caused the judge to try resolving
+    # a name like '[bridge:9998]' which fails. Correct invocation is:
+    # dmoj -p 9998 bridge local-judge devkey
+    command: ["run", "-p", "9999", "bridge", "local-judge", "devkey"]
+    # Problems and judge configuration can be mounted under /problems if you
+    # want to supply local problems for testing; leave absent for default.
+    # volumes:
+    #   - ./judge-problems:/problems:ro
     depends_on:
       - web
 

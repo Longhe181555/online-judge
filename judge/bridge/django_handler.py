@@ -27,7 +27,31 @@ class DjangoHandler(ZlibPacketHandler):
 
     def on_packet(self, packet):
         packet = json.loads(packet)
+        # Development debug: log packet name and submission id (if present)
         try:
+            pname = packet.get('name')
+            sid = packet.get('submission-id')
+            # Also print to stdout for developer visibility inside containers
+            if sid is not None:
+                msg = f"Django-facing packet received: {pname} (submission-id={sid}) from {self.client_address}"
+                print(msg)
+                logger.info(msg)
+            else:
+                msg = f"Django-facing packet received: {pname} from {self.client_address}"
+                print(msg)
+                logger.info(msg)
+        except Exception:
+            logger.exception('Error while logging incoming packet')
+
+        try:
+            # Additional detailed debug for submission-request packets
+            if packet.get('name') == 'submission-request':
+                try:
+                    logger.debug('Submission request details: problem=%s language=%s judge-id=%s priority=%s',
+                                 packet.get('problem-id'), packet.get('language'), packet.get('judge-id'), packet.get('priority'))
+                except Exception:
+                    logger.exception('Failed to log submission-request details')
+
             result = self.handlers.get(packet.get('name', None), self.on_malformed)(packet)
         except Exception:
             logger.exception('Error in packet handling (Django-facing)')

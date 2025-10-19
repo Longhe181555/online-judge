@@ -24,11 +24,24 @@ def judge_daemon():
         .update(status='IE', result='IE', error=None)
     judges = JudgeList()
 
-    judge_server = Server(settings.BRIDGED_JUDGE_ADDRESS, partial(JudgeHandler, judges=judges))
-    django_server = Server(settings.BRIDGED_DJANGO_ADDRESS, partial(DjangoHandler, judges=judges))
+    # Log the addresses we're about to bind so container logs show startup info
+    try:
+        # Also print to stdout so Docker logs always show something even when
+        # Django logging config doesn't route INFO to the console.
+        print(f"Starting judge bridge; judge-side={settings.BRIDGED_JUDGE_ADDRESS} django-side={settings.BRIDGED_DJANGO_ADDRESS}")
+        logger.info('Starting judge bridge; judge-side=%s django-side=%s',
+                    settings.BRIDGED_JUDGE_ADDRESS, settings.BRIDGED_DJANGO_ADDRESS)
 
-    threading.Thread(target=django_server.serve_forever).start()
-    threading.Thread(target=judge_server.serve_forever).start()
+        judge_server = Server(settings.BRIDGED_JUDGE_ADDRESS, partial(JudgeHandler, judges=judges))
+        django_server = Server(settings.BRIDGED_DJANGO_ADDRESS, partial(DjangoHandler, judges=judges))
+
+        threading.Thread(target=django_server.serve_forever, name='bridge-django-listener').start()
+        threading.Thread(target=judge_server.serve_forever, name='bridge-judge-listener').start()
+        print('Judge bridge listeners started')
+        logger.info('Judge bridge listeners started')
+    except Exception:
+        logger.exception('Failed to start judge bridge listeners')
+        raise
 
     stop = threading.Event()
 
