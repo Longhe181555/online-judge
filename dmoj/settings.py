@@ -706,8 +706,8 @@ if env_broker:
 
 WEBAUTHN_RP_ID = None
 
-# Email settings for development - disable email verification
-EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+# Email settings for development - completely disable email
+EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
 DEFAULT_FROM_EMAIL = 'noreply@localhost'
 
 # Registration settings - bypass activation
