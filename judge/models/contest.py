@@ -331,6 +331,35 @@ class Contest(models.Model):
     def get_absolute_url(self):
         return reverse('contest_view', args=(self.key,))
 
+    def save(self, *args, **kwargs):
+        """Save and invalidate the cached contest description fragment.
+
+        The template uses a fragment cache keyed with the name 'contest_html'
+        and includes the contest id and the selected math engine. To avoid
+        stale fragments being served after an edit (especially across multiple
+        processes), delete the likely cache keys when the contest is saved.
+        """
+        from django.core.cache import cache
+        try:
+            # Import here to avoid module-level import side-effects during
+            # migrations or import-time evaluation.
+            from django.core.cache.utils import make_template_fragment_key
+        except Exception:
+            make_template_fragment_key = None
+
+        super(Contest, self).save(*args, **kwargs)
+
+        # Best-effort: remove cached fragment entries for typical MATH_ENGINE
+        # values so edits become visible immediately.
+        if make_template_fragment_key is not None:
+            for engine in ('mml', 'jax'):
+                try:
+                    key = make_template_fragment_key('contest_html', [self.id, engine])
+                    cache.delete(key)
+                except Exception:
+                    # Don't let cache deletion block saving.
+                    pass
+
     def update_user_count(self):
         self.user_count = self.users.filter(virtual=0).count()
         self.save()

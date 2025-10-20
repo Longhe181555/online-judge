@@ -266,6 +266,14 @@ class ContestMixin(object):
 class ContestDetail(ContestMixin, TitleMixin, CommentedDetailView):
     template_name = 'contest/contest.html'
 
+    def get_template_names(self):
+        """Allow format-specific templates for different contest types"""
+        format_name = self.object.format_name
+        format_template = f'contest/formats/{format_name}.html'
+        
+        # Return format-specific template if it exists, otherwise use default
+        return [format_template, self.template_name]
+
     def get_comment_page(self):
         return 'c:%s' % self.object.key
 
