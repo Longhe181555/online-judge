@@ -1,0 +1,7 @@
+test_cases:
+  - { in: aplusb.1.in, out: aplusb.1.out, points: 10 }
+  - { in: aplusb.2.in, out: aplusb.2.out, points: 20 }
+  - { in: aplusb.3.in, out: aplusb.3.out, points: 70 }
+
+time_limit: 2.0
+memory_limit: 64000

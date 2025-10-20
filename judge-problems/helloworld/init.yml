@@ -1,0 +1,5 @@
+test_cases:
+  - { in: helloworld.1.in, out: helloworld.1.out, points: 100 }
+
+time_limit: 1.0
+memory_limit: 32000

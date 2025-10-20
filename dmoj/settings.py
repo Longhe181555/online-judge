@@ -706,6 +706,13 @@ if env_broker:
 
 WEBAUTHN_RP_ID = None
 
+# Email settings for development - disable email verification
+EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+DEFAULT_FROM_EMAIL = 'noreply@localhost'
+
+# Registration settings - bypass activation
+ACCOUNT_ACTIVATION_DAYS = 0  # Set to 0 to effectively disable activation requirement
+
 try:
     with open(os.path.join(os.path.dirname(__file__), 'local_settings.py')) as f:
         exec(f.read(), globals())

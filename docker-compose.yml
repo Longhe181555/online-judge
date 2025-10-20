@@ -135,8 +135,8 @@ services:
     command: ["run", "-p", "9999", "bridge", "local-judge", "devkey"]
     # Problems and judge configuration can be mounted under /problems if you
     # want to supply local problems for testing; leave absent for default.
-    # volumes:
-    #   - ./judge-problems:/problems:ro
+    volumes:
+      - ./judge-problems:/problems:ro
     depends_on:
       - web
 
