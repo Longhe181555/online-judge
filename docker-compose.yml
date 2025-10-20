@@ -8,6 +8,12 @@ services:
       MYSQL_PASSWORD: dmoj
     volumes:
       - db_data:/var/lib/mysql
+    # Expose MySQL on the host for external tooling (development only).
+    # In production, you should NOT publish this port; use a managed DB or
+    # secure networking instead.
+    ports:
+      # Map to 3307 on the host to avoid conflicts with local MySQL on Windows
+      - "3307:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
