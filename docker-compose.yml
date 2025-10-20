@@ -28,6 +28,11 @@ services:
       dockerfile: docker/web/Dockerfile.prod
     ports:
       - "8000:8000"
+    # Mount entire judge directory and templates for hackathon development
+    volumes:
+      - ./judge:/app/judge:cached
+      - ./templates:/app/templates:cached
+      - ./dmoj:/app/dmoj:cached
     depends_on:
       - db
       - rabbitmq
